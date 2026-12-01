@@ -716,7 +716,8 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
     const d = timing(p, "departureTimestamp", "departure"), a = timing(p, "arrivalTimestamp", "arrival");
     return { name: st.name || "", id: st.id ? String(st.id) : "", dep: d.planned, depX: d.expected, arr: a.planned, arrX: a.expected,
              depDelay: d.planned != null ? d.delay : 0, arrDelay: a.planned != null ? a.delay : 0,
-             delay: Math.max(d.planned != null ? d.delay : 0, a.planned != null ? a.delay : 0), ...platformOf(p) };
+             delay: Math.max(d.planned != null ? d.delay : 0, a.planned != null ? a.delay : 0), ...platformOf(p),
+             rt: hasRT(p) && !p._est, est: !!p._est };   // live time / estimated from the train's delay before it / neither (planned only)
   }
 
   function fromBoard(j) {
@@ -728,7 +729,7 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
     if (here && here.name && (!stops.length || stops[0].name !== here.name)) stops.unshift(here);
     const last = stops.length > 1 ? stops[stops.length - 1] : null;
     return {
-      ...t, ...platformOf(stop), ...trainFields(j, t.planned),
+      ...t, ...platformOf(stop), ...trainFields(j, t.planned), rt: hasRT(stop),
       arr: last ? last.arr : null, arrX: last ? last.arrX : null, arrDelay: last ? last.arrDelay : 0,
       arrName: last ? last.name : "",
       dur: last && last.arr && t.planned ? minutesText((last.arr - t.planned) / 60) : "",
@@ -782,7 +783,88 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
     for (const [k, v] of params) url.searchParams.append(k, v);
     const res = await fetch(url, { headers: { Accept: "application/json" } });
     if (!res.ok) throw new Error(res.status === 429 ? "Too many requests. Wait a minute and it will retry." : "The timetable service answered with error " + res.status + ".");
-    return res.json();
+    const data = await res.json();
+    if (path === "/stationboard" || path === "/connections") {
+      try { await Promise.race([fillRealtime(path, data), new Promise((r) => setTimeout(r, 2500))]); } catch {}
+    }
+    return data;
+  }
+
+  // ---------- Live delays the timetable service lacks ----------
+  // transport.opendata.ch has no live times for most Léman Express trains (and some others). search.ch's
+  // timetable does, per station: where a train has none, its delay is taken from there, matched by train
+  // number and planned time. The stops after it get the same delay as an estimate, unless they have their own.
+  const SC_API = "https://search.ch/timetable/api/stationboard.json";
+  const scCache = new Map();                      // "station|mode|from" → { at, p: Promise<Map("train|HH:MM" → delay)> }
+  const hasRT = (s) => !!s && (s.delay != null || !!(s.prognosis && (s.prognosis.departure || s.prognosis.arrival)));
+  function scBoard(id, ts, mode) {
+    const from = Math.floor((ts - 120) / 3600) * 3600, k = [id, mode, from].join("|"), c = scCache.get(k);
+    if (c && Date.now() - c.at < 25000) return c.p;
+    const at = new Date(from * 1000);
+    const q = new URLSearchParams({ stop: String(id), date: fmtDate.format(at), time: fmtTime.format(at), mode, limit: "120", show_delays: "1", transportation_types: "train" });
+    const p = fetch(SC_API + "?" + q).then((r) => (r.ok ? r.json() : null)).then((d) => {
+      const m = new Map();
+      for (const x of (d && d.connections) || []) {
+        const v = parseInt(mode === "arrival" ? x.arr_delay : x.dep_delay, 10);
+        if (x["*Z"] && x.time && Number.isFinite(v)) m.set(parseInt(x["*Z"], 10) + "|" + x.time.slice(11, 16), v);
+      }
+      return m;
+    }).catch(() => new Map());
+    scCache.set(k, { at: Date.now(), p });
+    return p;
+  }
+  function setDelay(st, d, est) {
+    st.delay = d; st._est = !!est;
+    const pr = { ...(st.prognosis || {}) };
+    if (st.departureTimestamp != null) pr.departure = new Date((st.departureTimestamp + d * 60) * 1000).toISOString();
+    if (st.arrivalTimestamp != null) pr.arrival = new Date((st.arrivalTimestamp + d * 60) * 1000).toISOString();
+    st.prognosis = pr;
+  }
+  // The delay search.ch has for a train at a stop (departure or arrival), or null.
+  async function scDelay(st, trainNo, mode) {
+    const id = st && st.station && st.station.id, ts = st && st[mode + "Timestamp"];
+    if (!id || ts == null || !Number.isFinite(trainNo)) return null;
+    const d = (await scBoard(id, ts, mode)).get(trainNo + "|" + fmtTime.format(new Date(ts * 1000)));
+    return d == null ? null : d;
+  }
+  // Fill in a train's departure from a stop, then carry it along the stops after it that have nothing.
+  async function fillTrain(dep, trainNo, after) {
+    if (!dep || hasRT(dep)) return;
+    const d = await scDelay(dep, trainNo, "departure");
+    if (d == null) return;
+    setDelay(dep, d);
+    const sameStop = (p) => p.station && dep.station && String(p.station.id) === String(dep.station.id);
+    if (d > 0) for (const p of after || []) if (p !== dep && !hasRT(p)) setDelay(p, d, !sameStop(p));
+  }
+  async function fillArrival(arr, trainNo) {
+    if (!arr || (hasRT(arr) && !arr._est)) return;
+    const d = await scDelay(arr, trainNo, "arrival");
+    if (d != null) setDelay(arr, d);
+  }
+  async function fillRealtime(path, data) {
+    const jobs = [];
+    if (path === "/stationboard") {
+      for (const e of data.stationboard || []) {
+        if (e.stop && !e.stop.station && data.station) e.stop.station = data.station;
+        jobs.push(fillTrain(e.stop, parseInt(e.name, 10), e.passList));
+      }
+    } else {
+      for (const c of data.connections || []) {
+        const rides = (c.sections || []).filter((x) => x.journey);
+        jobs.push((async () => {
+          await Promise.all(rides.map(async (x) => {
+            const no = parseInt(x.journey.name, 10);
+            await fillTrain(x.departure, no, [...(x.journey.passList || []), x.arrival]);
+            await fillArrival(x.arrival, no);
+          }));
+          // the connection's own departure and arrival are copies of the first and last ride's
+          const f = rides[0], l = rides[rides.length - 1];
+          if (f && c.from && !hasRT(c.from) && hasRT(f.departure)) Object.assign(c.from, { delay: f.departure.delay, prognosis: { ...(c.from.prognosis || {}), departure: f.departure.prognosis.departure } });
+          if (l && c.to && (!hasRT(c.to) || c.to._est) && hasRT(l.arrival)) Object.assign(c.to, { delay: l.arrival.delay, _est: l.arrival._est, prognosis: { ...(c.to.prognosis || {}), arrival: l.arrival.prognosis.arrival } });
+        })());
+      }
+    }
+    await Promise.all(jobs);
   }
 
   // Departures (or connections) from `start` (seconds; null = now).
@@ -1865,8 +1947,10 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
       for (const R of rides) {
         // The stop list on the train's page (live data for the whole line) is the most up to date.
         const d = liveStop(R.l, R.from), a = liveStop(R.l, R.place);
-        if (d && d.depX != null) { R.depX = d.depX; R.depDelay = d.depDelay || 0; }
-        if (a && a.arrX != null) { R.arrX = a.arrX; R.arrDelay = a.arrDelay || 0; }
+        // (a time that is only planned never replaces a known one; an estimate never replaces a live one)
+        const better = (x, mine) => x.rt || (x.est && !(mine && mine.rt));
+        if (d && d.depX != null && better(d, R.l.from)) { R.depX = d.depX; R.depDelay = d.depDelay || 0; }
+        if (a && a.arrX != null && better(a, R.l.arrive)) { R.arrX = a.arrX; R.arrDelay = a.arrDelay || 0; }
       }
       return rides;
     }
@@ -2076,9 +2160,14 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
         if (!hit) continue;
         if (/^\d+$/.test(String(hit.name || ""))) l.trainNo = String(parseInt(hit.name, 10));
         const b = fromBoard(hit);
-        Object.assign(l.from, { depX: b.expected, depDelay: b.delay, platform: b.platform || l.from.platform, platformChanged: b.platformChanged });
-        const s = (b.stops || []).find((x) => x.name === l.arrive.name);
-        if (s) Object.assign(l.arrive, { arrX: s.arrX, arrDelay: s.arrDelay, platform: s.platform || l.arrive.platform, platformChanged: s.platformChanged || l.arrive.platformChanged });
+        Object.assign(l.from, { depX: b.expected, depDelay: b.delay, rt: b.rt, platform: b.platform || l.from.platform, platformChanged: b.platformChanged });
+        const raw = (hit.passList || []).find((x) => x.station && x.station.name === l.arrive.name);
+        if (raw && !(hasRT(raw) && !raw._est)) {
+          if (!raw.station.id && l.arrive.id) raw.station.id = l.arrive.id;
+          await fillArrival(raw, parseInt(hit.name, 10));               // the actual arrival at your stop, if search.ch has it
+        }
+        const s = raw ? stopOf(raw) : (b.stops || []).find((x) => x.name === l.arrive.name);
+        if (s) Object.assign(l.arrive, { arrX: s.arrX, arrDelay: s.arrDelay, rt: s.rt, est: s.est, platform: s.platform || l.arrive.platform, platformChanged: s.platformChanged || l.arrive.platformChanged });
         if (b.stops && b.stops.length > 1) l.stops = b.stops;          // the stops along the way, with the current delays
       } catch {}
     }
