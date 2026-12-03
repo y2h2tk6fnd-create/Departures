@@ -269,8 +269,8 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
   background-size: 70% 400%; background-position: -90% 50%; mix-blend-mode: screen; }
 @media (prefers-reduced-motion: no-preference) {
   .hero.departing::before { background: var(--stripe-loop); background-size: 200% 100%; background-repeat: repeat-x;
-    animation: stripe-flow 2.6s cubic-bezier(.6, 0, .15, 1) 1 both, stripe-light 2.6s ease-out 1; }
-  .hero.departing::after { animation: stripe-wave 1.9s cubic-bezier(.55, 0, .2, 1) .1s 1 both; }
+    animation: stripe-flow 2.6s cubic-bezier(.6, 0, .15, 1) var(--fx-off, 0s) 1 both, stripe-light 2.6s ease-out var(--fx-off, 0s) 1; }
+  .hero.departing::after { animation: stripe-wave 1.9s cubic-bezier(.55, 0, .2, 1) calc(.1s + var(--fx-off, 0s)) 1 both; }
 }
 @supports (color: color(display-p3 1 0 0)) {
   @media (dynamic-range: high) {
@@ -1636,6 +1636,7 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
       hero.append(ab);
     }
     inner.append(hero);
+    stripeFx(hero, j.key, detailPhase);
 
     // Trip: legs and changes.
     if (j.trip && j.legs) {
@@ -1791,9 +1792,25 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
   function celebrate() {
     const h = document.querySelector("#d-body .hero");
     depSeen = { key: depSeen.key, ts: null };          // once per departure
-    if (!h) return;
+    stripeFx.at = performance.now(); stripeFx.key = depSeen.key;
+    if (h) playStripe(h, 0);
+  }
+  // The stripe animation also plays when the card moves on to a new part of the journey (on the train, at the
+  // change, on the next train, arrived). It's timed from that moment, so a card rebuilt while it plays carries
+  // on from the same point. Not again when you're on the next train (its departure played it, 30 s before the card switches),
+  // and not when a trip is opened part-way through.
+  const FX_MS = 3000, stagesSeen = new Map();       // trip key → the stage last shown
+  function stripeFx(h, key, stage) {
+    const before = stagesSeen.get(key), t = performance.now();
+    if (stage) stagesSeen.set(key, stage);
+    const justLeft = /^ride/.test(stage || "") && stripeFx.key === key && t - stripeFx.at < 60000;   // the departure already played it
+    if (stage && before && before !== stage && !justLeft) { stripeFx.at = t; stripeFx.key = key; }
+    if (stripeFx.key === key && t - stripeFx.at < FX_MS - 400) playStripe(h, t - stripeFx.at);
+  }
+  function playStripe(h, elapsed) {
+    h.style.setProperty("--fx-off", -Math.round(elapsed) + "ms");
     h.classList.remove("departing"); void h.offsetWidth; h.classList.add("departing");
-    setTimeout(() => h.classList.remove("departing"), 3000);
+    setTimeout(() => h.classList.remove("departing"), FX_MS - elapsed);
   }
 
   function render() { renderModes(); renderList(); renderDetail(); renderUpdated(); syncInputs(); }
