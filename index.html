@@ -1336,6 +1336,7 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
     let plan = f.state === "ok" && f.info.route && f.info.route.length > 1 ? f.info.route : null;
     const boardDep = t.from ? t.from.dep : t.planned;
     if (plan && boardDep && !plan.some((x) => x.dep === boardDep)) plan = null;   // a different run of the same number
+    if (plan && t.stops && !agrees(t.stops, plan)) plan = null;                     // or another train (e.g. the other direction)
     if (!plan) return { ...fallback, why: "none" };
     const k = `${t.evu}|${t.date}|${t.trainNo}`;
     if (t.stops) withPlatforms(t.stops, plan);
@@ -1344,10 +1345,27 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
     const live = liveRoutes.get(k);
     const planStops = plan.filter((p) => p.name).map((p) => ({ name: p.name, arr: p.arr, dep: p.dep, arrX: null, depX: null,
       arrDelay: 0, depDelay: 0, delay: 0, platform: p.platform, platformChanged: false }));
-    const liveStops = live && live.stops ? withPlatforms(live.stops, plan) : [];
+    const liveStops = live && live.stops && (!t.stops || agrees(t.stops, live.stops)) ? withPlatforms(live.stops, plan) : [];
     const line = mergeLine(t.stops || [], liveStops, planStops);
     if (line.length < 2) return { ...fallback, why: "none" };
+    if (t.stops && !agrees(t.stops, line)) return { ...fallback, why: "none" };   // never show your own stops out of order
     return { stops: line, full: true, live: liveStops.length > 0, loading: !liveStops.length && (!live || live.state === "loading") };
+  }
+  // Whether a list for the whole line fits this train's own stops: each of them that it has comes in the
+  // same order, at the same planned times (within 2 minutes). Two trains of a line can share a number or
+  // pass a station at the same minute in opposite directions; their stops must not be mixed.
+  function agrees(own, other) {
+    let last = -1;
+    for (const st of own) {
+      if (!st || !st.name) continue;
+      const i = other.findIndex((x) => x.name === st.name);
+      if (i < 0) continue;
+      if (i < last) return false;
+      last = i;
+      const o = other[i], off = (a, b) => a != null && b != null && Math.abs(a - b) > 120;
+      if (off(st.arr, o.arr) || off(st.dep, o.dep)) return false;
+    }
+    return true;
   }
   // The whole line from up to three sources, which can each cover only part of it: this station's own list
   // (your part, live), the board at the train's first station (live, but for trains from France it ends at the
