@@ -431,12 +431,15 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
 .menu h2::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--trip); box-shadow: 0 0 8px var(--trip); }
 .progress { grid-area: prog; display: grid; gap: 5px; margin-top: 4px; }
 .progress .bar { position: relative; height: 7px; border-radius: 4px; background: var(--line); overflow: hidden; }
-.progress .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--trip); box-shadow: 0 0 8px var(--trip); }
-.progress .bar s { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--surface); z-index: 1; }
+.progress .track { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; }
+.progress .seg { position: absolute; top: 0; bottom: 0; overflow: hidden; border-radius: 4px; }
+.progress .seg + .seg { border-left: 2px solid var(--surface); }          /* a thin gap where you change trains */
+.progress .seg i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--trip); box-shadow: 0 0 8px var(--trip); }
+.progress .seg.seg-change i { background: #2d327d; box-shadow: none; }         /* the connection countdown: platform-badge blue */
 .progress .ends { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); }
 .progress .ends span:last-child { text-align: right; }
 .hero .progress .bar { background: rgb(255 255 255 / .18); }
-.hero .progress .bar s { background: var(--board); }
+.hero .progress .seg + .seg { border-left-color: var(--board); }
 .hero .progress .ends { color: var(--board-muted); }
 .trips { display: grid; gap: 10px; }
 /* Each tracked trip in its own black box, like the countdown card (light text in both themes). */
@@ -1608,7 +1611,7 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
       // On board: the countdown runs to the stop where you get off (or to your connection), with its platform.
       detailCells.length = 0;
       fillOnboard(w, j);
-      var heroProg = progressEl(j);
+      var heroProg = progressEl(j, "hero");
       detailCells.push([null, j, () => { fillOnboard(w, j); heroProg[1](); }]);
       p = platBox(phasePlat(ph));
       // Say what the sign shows once you're under way: where you arrive, or where your connection leaves.
@@ -2025,27 +2028,71 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
     return span;
   }
   // Progress along the whole trip, with a notch where you change trains.
-  function progressEl(t) {
-    const legs0 = legsOf(t), first = legs0[0], last = legs0[legs0.length - 1];
-    const box = el("div", "progress"), bar = el("div", "bar"), fill = el("i");
-    bar.append(fill);
-    const notches = legs0.slice(1).map(() => { const n = el("s"); bar.append(n); return n; });
-    const ends = el("div", "ends");
-    ends.append(el("span", "", first.from || ""), el("span", "", last.place || ""));
+  // Progress along the trip, from the start of the current stage (a train, or the change between two) to
+  // your arrival. When a stage ends, its part slides out to the left and the rest stretches to the full width.
+  // Trains fill in green, a change (its connection countdown) in the blue of the platform badges.
+  // "where|trip key" → { from, prev, at }: the stage start shown, and the previous one with when it changed, so
+  // any bar drawn during the slide (the card can be rebuilt more than once as the stage changes) plays it from where it is.
+  const progWindow = new Map();
+  const SLIDE_MS = 800;
+  function progressEl(t, where) {
+    const wk = where + "|" + t.key;
+    const box = el("div", "progress"), bar = el("div", "bar"), track = el("div", "track");
+    bar.append(track);
+    const ends = el("div", "ends"), endA = el("span"), endZ = el("span");
+    ends.append(endA, endZ);
     box.append(bar, ends);
     box.setAttribute("role", "progressbar"); box.setAttribute("aria-label", "Trip progress");
-    // Times are read afresh each second, so delays that come in later move the bar (and the change notches).
-    const update = () => {
-      const legs = legsOf(t), a = legs[0], z = legs[legs.length - 1];
-      const start = a.depX ?? a.dep, end = z.arrX ?? z.arr;
-      const ok = start != null && end > start;
-      notches.forEach((n, i) => { const L = legs[i + 1]; n.style.left = ok && L ? (100 * (((L.depX ?? L.dep) - start) / (end - start))).toFixed(1) + "%" : "0"; });
-      const f = ok ? Math.min(1, Math.max(0, (now() - start) / (end - start))) : 0;
-      fill.style.width = (100 * f).toFixed(2) + "%";
-      box.setAttribute("aria-valuenow", String(Math.round(100 * f)));
+    let segs = [];
+    const stages = (legs) => {      // [{ kind, a, b, place }]: each train and each change, by its times
+      const out = [];
+      legs.forEach((L, i) => {
+        if (i > 0) out.push({ kind: "change", a: legs[i - 1].arrX ?? legs[i - 1].arr, b: L.depX ?? L.dep, place: legs[i - 1].place });
+        out.push({ kind: "ride", a: L.depX ?? L.dep, b: L.arrX ?? L.arr, place: L.from });
+      });
+      return out;
     };
-    update();
-    return [box, update];
+    const place = (from, to, start, span) => ({ left: (100 * (from - start) / span).toFixed(3) + "%", width: (100 * (to - from) / span).toFixed(3) + "%" });
+    const update = (first) => {
+      const legs = legsOf(t), st = stages(legs);
+      const start = st[0].a, end = st[st.length - 1].b;
+      if (start == null || !(end > start) || st.some((x) => x.a == null || x.b == null)) return;
+      if (segs.length !== st.length) {
+        track.replaceChildren();
+        segs = st.map((x) => { const sg = el("span", "seg seg-" + x.kind), f = el("i"); sg.append(f); track.append(sg); return [sg, f]; });
+      }
+      const n = now(), span = end - start;
+      st.forEach((x, i) => {
+        const [sg, f] = segs[i], pl = place(x.a, Math.max(x.a, x.b), start, span);
+        sg.style.left = pl.left; sg.style.width = pl.width;
+        f.style.width = (100 * (x.b > x.a ? Math.min(1, Math.max(0, (n - x.a) / (x.b - x.a))) : n >= x.a ? 1 : 0)).toFixed(2) + "%";
+      });
+      // the window: from the start of the stage you're in (before the trip: from the start)
+      // (the stage is the one the card shows: the first train, a change, a later train, or arrived)
+      const ph = tripPhase(t);
+      const cur = ph.kind === "wait" ? 0 : ph.kind === "change" ? 2 * ph.i - 1 : 2 * ph.i;
+      const from = ph.kind === "wait" ? start : st[Math.min(cur, st.length - 1)].a;
+      const pos = (f0) => { const w = end - f0; return { left: (-100 * (f0 - start) / w).toFixed(3) + "%", width: (100 * span / w).toFixed(3) + "%" }; };
+      let rec = progWindow.get(wk);
+      if (!rec || rec.from !== from) {
+        // the stage moved on: slide from the old window (going back, e.g. a corrected time, just jumps)
+        rec = { from, prev: rec && rec.from < from && rec.from >= start ? rec.from : null, at: performance.now() };
+        progWindow.set(wk, rec);
+      }
+      const p1 = pos(from);
+      track.style.left = p1.left; track.style.width = p1.width;
+      const el2 = performance.now() - rec.at;
+      if (rec.prev != null && el2 < SLIDE_MS && track.dataset.slid !== String(rec.at) && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        track.dataset.slid = String(rec.at);
+        const p0 = pos(rec.prev);
+        track.animate([{ left: p0.left, width: p0.width }, { left: p1.left, width: p1.width }],
+          { duration: SLIDE_MS, delay: -el2, easing: "cubic-bezier(.65, 0, .25, 1)" });
+      }
+      endA.textContent = st[Math.min(cur, st.length - 1)].place || ""; endZ.textContent = legs[legs.length - 1].place || "";
+      box.setAttribute("aria-valuenow", String(Math.round(100 * Math.min(1, Math.max(0, (n - from) / (end - from))))));
+    };
+    update(true);
+    return [box, () => update(false)];
   }
   function onboardCard(j, ph, cells) {
     const leg = ph.L.l || j;
@@ -2055,7 +2102,7 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
     head.append(badge(leg), el("span", "dest", ph.kind === "change" ? `Change at ${ph.L.from}` : ph.kind === "arrived" ? ph.L.place : `→ ${ph.L.place}`));
     const w = el("div", "when"); fillOnboard(w, j);
     const ti = el("div", "tripinfo wrap"); ti.append(onboardText(ph, false));
-    const [prog, updateProg] = progressEl(j);
+    const [prog, updateProg] = progressEl(j, "menu");
     r.append(head, w, ti, platBox(phasePlat(ph)), prog);
     const label = () => `${leg.line}, ${w.dataset.label}${ph.L.arrPlat && ph.kind === "ride" ? ", arriving on platform " + ph.L.arrPlat : ""}. Show details.`;
     r.setAttribute("aria-label", label());
