@@ -190,12 +190,14 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
 :root { --g-lex: linear-gradient(90deg, #1f4e9c 0%, #1f4e9c 18%, #8a3a8f 50%, #e30613 82%, #e30613 100%);
         --g-re33: linear-gradient(90deg, #d8232a 0%, #d8232a 22%, #7a1d22 58%, #2f2f2f 100%);
         --g-sncf: linear-gradient(90deg, #8c1d64 0%, #c4004a 45%, #e4002b 70%, #f05a14 100%);
+        --g-ec: linear-gradient(90deg, #00432a 0%, #00432a 12%, #007a3d 45%, #2fae4e 75%, #9bd84a 100%);
         --trip: #39ff6a; --trip-ink: #04210c; }   /* My trips: fluorescent green, with dark text on it */
 .card.liv { padding-top: 17px; }
 .card.liv::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 5px; }
 .card.liv-lex::after { background: var(--g-lex); }
 .card.liv-re33::after { background: var(--g-re33); }
 .card.liv-sncf::after { background: var(--g-sncf); }
+.card.liv-ec::after { background: var(--g-ec); }
 .card.gone.liv::after { opacity: .45; }
 .liv-lex .badge { background: #1f4e9c; color: #ffffff; border-color: #1f4e9c; }
 .liv-re33 .badge { background: #d8232a; color: #ffffff; border-color: #d8232a; }
@@ -258,6 +260,7 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
 .hero.liv { padding-top: 28px; --stripe-h: 8px; }
 .hero.liv-lex { --stripe: var(--g-lex); --stripe-loop: linear-gradient(90deg, #1f4e9c 0%, #1f4e9c 9%, #8a3a8f 25%, #e30613 41%, #e30613 59%, #8a3a8f 75%, #1f4e9c 91%, #1f4e9c 100%); }
 .hero.liv-re33 { --stripe: var(--g-re33); --stripe-loop: linear-gradient(90deg, #d8232a 0%, #d8232a 11%, #7a1d22 29%, #2f2f2f 50%, #7a1d22 71%, #d8232a 89%, #d8232a 100%); }
+.hero.liv-ec { --stripe: var(--g-ec); --stripe-loop: linear-gradient(90deg, #00432a 0%, #00432a 6%, #007a3d 22.5%, #2fae4e 37.5%, #9bd84a 50%, #2fae4e 62.5%, #007a3d 77.5%, #00432a 94%, #00432a 100%); }
 .hero.liv-sncf { --stripe: var(--g-sncf); --stripe-loop: linear-gradient(90deg, #8c1d64 0%, #c4004a 22.5%, #e4002b 35%, #f05a14 50%, #e4002b 65%, #c4004a 77.5%, #8c1d64 100%); }
 /* The moment the train leaves: the stripe's colours flow along it for one full loop (ending exactly where they
    started), while it softly lights up from within and a gentle wave of light drifts across. */
@@ -694,6 +697,7 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
       longDistance: /^(IC|ICE|IR|EC|EN|RE|TGV|RJX?|NJ|PE|IRE|EXT)/.test(cat),
       livery: /^L\d+$/i.test(num) || /^(SL|RL)\d*$/i.test(cat) ? "lex"
             : cat === "RE" && num === "33" ? "re33"
+            : cat === "EC" ? "ec"
             : /SNCF/i.test(j.operator || "") || /^(TER|TGV|OUIGO|INOUI|TER200)$/i.test(cat) ? "sncf" : "",
       operator: realOperator(cat, num, j.operator || ""),
       trainNo: /^\d+$/.test(String(j.name || "")) ? String(parseInt(j.name, 10)) : null,
