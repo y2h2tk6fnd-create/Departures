@@ -1291,7 +1291,7 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
     if (photo) {
       // No credit line on the card; the photo itself carries it (long-press / hover), and all credits are in Settings.
       const img = box.querySelector("img");
-      if (img) img.title = `Photo: ${photo.credit}, ${photo.license}, Wikimedia Commons`;
+      if (img) img.title = photo.license ? `Photo: ${photo.credit}, ${photo.license}, Wikimedia Commons` : `Photo: ${photo.credit}`;
     }
     return box;
   }

@@ -2,9 +2,9 @@
 window.TRAIN_PHOTOS = {
  "astoro": {
   "src": "trains/astoro.jpg",
-  "credit": "Moliva",
-  "license": "CC BY-SA 4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:TI_ETR_610_004_Brescia_20260822.jpg"
+  "credit": "Supplied by the site owner",
+  "license": "",
+  "source": ""
  },
  "domino": {
   "src": "trains/domino.jpg",

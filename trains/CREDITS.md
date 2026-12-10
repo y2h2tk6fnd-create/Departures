@@ -4,7 +4,7 @@ Train photos come from Wikimedia Commons, cropped and resized for the app. Each 
 
 | Model | Photo | Author | License |
 |---|---|---|---|
-| astoro | [TI ETR 610 004 Brescia 20260822.jpg](https://commons.wikimedia.org/wiki/File:TI_ETR_610_004_Brescia_20260822.jpg) | Moliva | CC BY-SA 4.0 |
+| astoro | ETR 610 in EuroCity livery (not from Wikimedia Commons) | Supplied by the site owner | – |
 | domino | [SBB RBDe 560 Domino bei Sierre.jpg](https://commons.wikimedia.org/wiki/File:SBB_RBDe_560_Domino_bei_Sierre.jpg) | Kabelleger / David Gubler (http://www.bahnbilder.ch) | CC BY-SA 3.0 |
 | dpz | [SBB Re 450 060 ZVV Pfäffikon - Kempten.jpg](https://commons.wikimedia.org/wiki/File:SBB_Re_450_060_ZVV_Pf%C3%A4ffikon_-_Kempten.jpg) | Kabelleger / David Gubler | CC BY-SA 3.0 |
 | dtz | [SBB RABe 514 Andelfingen.jpg](https://commons.wikimedia.org/wiki/File:SBB_RABe_514_Andelfingen.jpg) | Kabelleger / David Gubler (http://www.bahnbilder.ch) | CC BY-SA 3.0 |
