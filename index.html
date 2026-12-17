@@ -433,10 +433,11 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
 .menu h2 { margin: 0; font: 700 20px/1.2 var(--font-display); display: flex; align-items: center; gap: 9px; }
 .menu h2::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--trip); box-shadow: 0 0 8px var(--trip); }
 .progress { grid-area: prog; display: grid; gap: 5px; margin-top: 4px; }
-.progress .bar { position: relative; height: 7px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.progress .bar { position: relative; height: 7px; border-radius: 4px; background: var(--line); overflow: hidden; clip-path: inset(0 round 4px); }
 .progress .track { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; }
 .progress .seg { position: absolute; top: 0; bottom: 0; overflow: hidden; border-radius: 0; }
 .progress .seg + .seg { border-left: 2px solid var(--surface); }          /* a thin gap where you change trains */
+.progress .seg.lead { border-left: 0; border-radius: 4px 0 0 4px; }   /* the stage you're in starts the bar: rounded, no gap */
 .progress .seg i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 0; background: var(--trip); box-shadow: 0 0 8px var(--trip); }
 /* The change: while you're there, a comet in platform-badge blue sweeps across it, left to right, again and again
    at a steady pace (like a loading bar, not a measure of the time left): a bright head, and a blue tail fading behind. */
@@ -2102,9 +2103,13 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
         segs = st.map((x) => { const sg = el("span", "seg seg-" + x.kind), f = el("i"); sg.append(f); track.append(sg); return [sg, f]; });
       }
       const n = now(), span = end - start;
+      // the stage you're in: the first one the window shows, so it gets the bar's rounded left end
+      const ph = tripPhase(t);
+      const cur = ph.kind === "wait" ? 0 : ph.kind === "change" ? 2 * ph.i - 1 : 2 * ph.i, lead = Math.min(cur, st.length - 1);
       st.forEach((x, i) => {
         const [sg, f] = segs[i], pl = place(x.a, Math.max(x.a, x.b), start, span);
         sg.style.left = pl.left; sg.style.width = pl.width;
+        sg.classList.toggle("lead", i === lead);
         // a train fills up as it goes; a change shows the looping comet while you're there (see the CSS)
         if (x.kind === "change") {
           sg.classList.toggle("on", n >= x.a && n < x.b + GONE_AFTER_S);
@@ -2115,8 +2120,6 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
       });
       // the window: from the start of the stage you're in (before the trip: from the start)
       // (the stage is the one the card shows: the first train, a change, a later train, or arrived)
-      const ph = tripPhase(t);
-      const cur = ph.kind === "wait" ? 0 : ph.kind === "change" ? 2 * ph.i - 1 : 2 * ph.i;
       const from = ph.kind === "wait" ? start : st[Math.min(cur, st.length - 1)].a;
       const pos = (f0) => { const w = end - f0; return { left: (-100 * (f0 - start) / w).toFixed(3) + "%", width: (100 * span / w).toFixed(3) + "%" }; };
       let rec = progWindow.get(wk);
