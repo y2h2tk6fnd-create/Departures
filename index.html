@@ -435,9 +435,9 @@ h1 { font: 700 26px/1.1 var(--font-display); margin: 0; letter-spacing: .01em; }
 .progress { grid-area: prog; display: grid; gap: 5px; margin-top: 4px; }
 .progress .bar { position: relative; height: 7px; border-radius: 4px; background: var(--line); overflow: hidden; }
 .progress .track { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; }
-.progress .seg { position: absolute; top: 0; bottom: 0; overflow: hidden; border-radius: 4px; }
+.progress .seg { position: absolute; top: 0; bottom: 0; overflow: hidden; border-radius: 0; }
 .progress .seg + .seg { border-left: 2px solid var(--surface); }          /* a thin gap where you change trains */
-.progress .seg i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--trip); box-shadow: 0 0 8px var(--trip); }
+.progress .seg i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 0; background: var(--trip); box-shadow: 0 0 8px var(--trip); }
 /* The change: while you're there, a comet in platform-badge blue sweeps across it, left to right, again and again
    at a steady pace (like a loading bar, not a measure of the time left): a bright head, and a blue tail fading behind. */
 .progress .seg.seg-change i { display: none; left: auto; right: 100%; width: min(80px, 100%); border-radius: 0 4px 4px 0; box-shadow: none;
